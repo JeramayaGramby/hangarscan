@@ -1,0 +1,154 @@
+{
+  "hangar": {
+    "stl": "assets/Hangar_model.stl",
+    "interior_half_x_m": 40.0,
+    "interior_half_y_m": 36.0,
+    "floor_z_m": 0.0,
+    "eave_z_m": 24.0,
+    "catwalk_deck_top_z_m": [6.0, 12.0],
+    "catwalk_width_m": 1.5,
+    "scanner_height_above_deck_m": 0.35,
+    "crane_rail_underside_z_m": 20.0,
+    "notes": "Interior floor is 80 m by 72 m, centered on the origin. Outer shell in the STL is 0.5 m outside that, from -40.5 to 40.5 and -36.5 to 36.5."
+  },
+  "profiles": {
+    "draft": {
+      "faro_step_deg": 0.5,
+      "gocator_x_step_m": 0.08,
+      "gocator_y_step_m": 0.8,
+      "gocator_points_across": 24,
+      "gocator_chunk_m": 6.0,
+      "zivid_grid": 10,
+      "zivid_views_per_side": 1,
+      "score_samples": 20000
+    },
+    "metrology": {
+      "faro_step_deg": 0.5,
+      "gocator_x_step_m": 0.004,
+      "gocator_y_step_m": 0.35,
+      "gocator_points_across": 200,
+      "gocator_chunk_m": 4.0,
+      "zivid_grid": 36,
+      "zivid_views_per_side": 2,
+      "score_samples": 80000
+    }
+  },
+  "pose_models": {
+    "bom_as_written": {
+      "notes": "Pose errors follow the hardware as specified: crane XY is a swinging head whose position is inferred from bridge lasers plus a 0.2 deg IMU, not measured at the head. A floor calibration removes the stable mount bias. The vibration terms are what remains.",
+      "faro": {
+        "mount_trans_sigma_m": [0.002, 0.002, 0.002],
+        "mount_rot_sigma_deg": [0.02, 0.02, 0.02],
+        "vibration_trans_sigma_m": [0.0005, 0.0005, 0.0005],
+        "vibration_rot_sigma_deg": [0.01, 0.01, 0.01]
+      },
+      "crane": {
+        "mount_trans_sigma_m": [0.006, 0.006, 0.0025],
+        "mount_rot_sigma_deg": [0.20, 0.20, 0.30],
+        "vibration_trans_sigma_m": [0.0010, 0.0010, 0.0015],
+        "vibration_rot_sigma_deg": [0.05, 0.05, 0.08]
+      },
+      "amr": {
+        "mount_trans_sigma_m": [0.012, 0.012, 0.004],
+        "mount_rot_sigma_deg": [0.20, 0.20, 0.60],
+        "vibration_trans_sigma_m": [0.002, 0.002, 0.001],
+        "vibration_rot_sigma_deg": [0.08, 0.08, 0.15]
+      }
+    },
+    "head_metrology": {
+      "notes": "Same fleet, but the two distance lasers measure the sensor head against wall reflectors and the Z axis is a rigid encoder rather than a swinging hoist. This is the comparison case, not the current PDF.",
+      "faro": {
+        "mount_trans_sigma_m": [0.0015, 0.0015, 0.0015],
+        "mount_rot_sigma_deg": [0.01, 0.01, 0.01],
+        "vibration_trans_sigma_m": [0.0004, 0.0004, 0.0004],
+        "vibration_rot_sigma_deg": [0.01, 0.01, 0.01]
+      },
+      "crane": {
+        "mount_trans_sigma_m": [0.002, 0.002, 0.0015],
+        "mount_rot_sigma_deg": [0.08, 0.08, 0.12],
+        "vibration_trans_sigma_m": [0.0008, 0.0008, 0.0008],
+        "vibration_rot_sigma_deg": [0.03, 0.03, 0.05]
+      },
+      "amr": {
+        "mount_trans_sigma_m": [0.004, 0.004, 0.002],
+        "mount_rot_sigma_deg": [0.10, 0.10, 0.25],
+        "vibration_trans_sigma_m": [0.001, 0.001, 0.0008],
+        "vibration_rot_sigma_deg": [0.04, 0.04, 0.08]
+      }
+    }
+  },
+  "sensors": {
+    "faro_focus_s70": {
+      "tier": 1,
+      "family": "faro",
+      "pattern": "panorama",
+      "count": 4,
+      "range_m": [0.6, 70.0],
+      "fov_deg": [360.0, 300.0],
+      "panorama_elevation_deg": [-55.0, 85.0],
+      "max_incidence_deg": 70.0,
+      "accuracy_3d": {
+        "sigma_mm_at_10m": 2.0,
+        "sigma_mm_at_25m": 3.5,
+        "extra_mm_per_m_beyond_25m": 0.1,
+        "datasheet": "https://media.faro.com/-/media/Project/FARO/FARO/FARO/Resources/2_TECH-SHEET/TechSheet_Focus_Laser_Scanner/TechSheet_Focus_Laser_Scanner_EN.pdf",
+        "notes": "Published 3D point accuracy is 2 mm at 10 m and 3.5 mm at 25 m, then +0.1 mm per metre. The +/-1 mm figure is ranging error at 10 m and 25 m, not 3D error at 70 m. Angular accuracy is 19 arcsec. Beam divergence is 0.3 mrad."
+      },
+      "export_sigma_max_mm": 2.3,
+      "body_radius_m": 0.15,
+      "power_w": 25.0,
+      "scan_duration_s": 180.0,
+      "battery_wh": 80.0,
+      "datasheet": "https://media.faro.com/-/media/Project/FARO/FARO/FARO/Resources/2_TECH-SHEET/TechSheet_Focus_Laser_Scanner/TechSheet_Focus_Laser_Scanner_EN.pdf"
+    },
+    "gocator_2490": {
+      "tier": 2,
+      "family": "crane",
+      "pattern": "fan",
+      "count": 1,
+      "clearance_m": 0.35,
+      "measurement_range_m": 1.525,
+      "fov_width_near_m": 0.39,
+      "fov_width_far_m": 2.0,
+      "points_per_profile_native": 1920,
+      "scan_rate_hz": 370.0,
+      "range_sigma_mm": 0.40,
+      "linearity_mm": 0.61,
+      "z_repeatability_mm": 0.012,
+      "max_incidence_deg": 65.0,
+      "nominal_standoff_m": 0.70,
+      "travel_speed_m_s": 0.45,
+      "body_radius_m": 0.18,
+      "power_w": 13.0,
+      "battery_wh": 1280.0,
+      "export_sigma_max_mm": 2.4,
+      "datasheet": "https://lmi3d.com/wp-content/uploads/2020-02/DATASHEET_Gocator_2490_US_WEB.pdf",
+      "notes": "Linearity is +/-0.04% of the 1525 mm measurement range, which is 0.61 mm. The 2.5 mm XYZ figure on the datasheet is the resolution while a target moves at 2 m/s, not the best-case ranging error. Clearance distance is 350 mm, so the optical axis must stay between 0.35 m and 1.875 m off the surface."
+    },
+    "zivid_lr110": {
+      "tier": 3,
+      "family": "amr",
+      "pattern": "frustum",
+      "count": 1,
+      "working_distance_m": [0.70, 1.70],
+      "optimal_distance_m": [0.80, 1.40],
+      "focus_distance_m": 1.10,
+      "fov_at_focus_m": [1.09, 0.85],
+      "point_precision_mm": 0.26,
+      "planarity_trueness_mm": 0.33,
+      "range_sigma_mm": 0.40,
+      "max_incidence_deg": 75.0,
+      "nominal_standoff_m": 1.10,
+      "capture_s": 0.60,
+      "body_radius_m": 0.12,
+      "power_w": 30.0,
+      "battery_wh": 10200.0,
+      "export_sigma_max_mm": 2.4,
+      "reach_m": 1.30,
+      "arm_base_z_m": 0.40,
+      "amr_speed_m_s": 1.2,
+      "datasheet": "https://www.zivid.com/hubfs/User%20guides%20and%20datasheets/Zivid%202%2B%20LR110%20Datasheet.pdf",
+      "notes": "Point precision is 260 um at focus. Trueness is specified on planar targets and is well under 1 mm at the focus distance. The UR10e reach, not the camera, limits which surfaces this tier can touch. A 787 crown and wing underside are outside a 1.3 m arm on a 0.30 m deck."
+    }
+  }
+}
