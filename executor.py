@@ -48,8 +48,20 @@ def _duration(sensor: dict, poses: np.ndarray) -> float:
     return float(sensor["capture_s"]) + _path_length(poses) / float(sensor["amr_speed_m_s"])
 
 
-def run_case(config: dict, object_path: Path, out_dir: Path, quality: str, pose_model: str, seed: int, debug_truth: bool) -> dict:
-    profile = config["profiles"][quality]
+def run_case(
+    config: dict,
+    object_path: Path,
+    out_dir: Path,
+    quality: str,
+    pose_model: str,
+    seed: int,
+    debug_truth: bool,
+    profile_override: dict | None = None,
+    record_history: bool = True,
+) -> dict:
+    profile = dict(config["profiles"][quality])
+    if profile_override:
+        profile.update(profile_override)
     model = config["pose_models"][pose_model]
     out_dir.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
@@ -77,12 +89,23 @@ def run_case(config: dict, object_path: Path, out_dir: Path, quality: str, pose_
             t0 = 0.0
             t1 = dt
         else:
+            if tier == 3 and clock[3] == 0.0:
+                clock[3] = clock[2]
             t0 = clock[tier]
             t1 = t0 + dt
             clock[tier] = t1
             tier_time[tier] += dt
         for event in packet["collisions"]:
             collisions.append(event.as_dict())
+        lock = packet.get("head_lock")
+        lock_counts = None
+        if lock is not None and len(lock):
+            locked = np.asarray(lock, dtype=bool)
+            lock_counts = {
+                "both": int(np.all(locked, axis=1).sum()),
+                "one": int((locked.sum(axis=1) == 1).sum()),
+                "none": int((locked.sum(axis=1) == 0).sum()),
+            }
         timeline.append(
             {
                 "name": spec["name"],
@@ -95,7 +118,12 @@ def run_case(config: dict, object_path: Path, out_dir: Path, quality: str, pose_
                 "n_points": int(len(packet["points_sensor"])),
                 "exported": report["exported"],
                 "collision": bool(packet["collisions"]),
+                "collision_xyz": [event.xyz for event in packet["collisions"][:8]],
                 "pose_start": spec["poses"][0].reshape(-1).tolist(),
+                "pose_end": spec["poses"][-1, :3, 3].tolist(),
+                "pose_end_matrix": spec["poses"][-1].reshape(-1).tolist(),
+                "head_lock": lock_counts,
+                "arm_base": None if spec.get("arm_base") is None else np.asarray(spec["arm_base"], dtype=float).tolist(),
             }
         )
         print(
@@ -147,11 +175,42 @@ def run_case(config: dict, object_path: Path, out_dir: Path, quality: str, pose_
         "crane_level_rad_z": None if registrar.crane_level is None else list(registrar.crane_level),
     }
     (out_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if record_history:
+        _append_history(out_dir, report)
     (out_dir / "timeline.json").write_text(json.dumps({"events": timeline}, indent=2), encoding="utf-8")
     if debug_truth:
         (out_dir / "truth_log.json").write_text(json.dumps(world.truth_log, indent=2), encoding="utf-8")
     _print_score(pose_model, score, report)
     return report
+
+
+def _append_history(out_dir: Path, report: dict) -> None:
+    """Keep every finished run, including repeats that overwrite the case folder."""
+    path = ROOT / "outputs" / "run_history.json"
+    rows = []
+    if path.exists():
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    score = report.get("score") or {}
+    rows.append(
+        {
+            "case": out_dir.name,
+            "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "object": Path(report.get("object", "")).name,
+            "quality": report.get("quality"),
+            "pose_model": report.get("pose_model"),
+            "coverage_3mm": score.get("coverage_3mm"),
+            "coverage_up_3mm": score.get("coverage_up_3mm"),
+            "coverage_side_3mm": score.get("coverage_side_3mm"),
+            "rms_mm": score.get("rms_mm"),
+            "median_mm": score.get("median_mm"),
+            "points_within_3mm": score.get("points_within_3mm"),
+            "collisions": report.get("collision_count"),
+            "scan_time_s": report.get("duration_sequential_s"),
+            "exported_points": report.get("exported_points"),
+            "withheld_points": report.get("withheld_points"),
+        }
+    )
+    path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
 
 
 def _print_score(name: str, score: dict, report: dict) -> None:

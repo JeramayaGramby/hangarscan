@@ -1,0 +1,32 @@
+[
+  {
+    "when": "2026-12-17",
+    "title": "Box baseline",
+    "detail": "The first scored runs used a 2 m box and the bill-of-materials pose model. Upward coverage was high. Side coverage stayed near zero because a side view turns crane XY error into surface error."
+  },
+  {
+    "when": "2026-12-18",
+    "title": "Validation objects",
+    "detail": "Cars, the sweeper, the low coth surface, and the two math surfaces were scanned with the same planner. Coverage stayed limited by pose error and by sides the crane barely saw."
+  },
+  {
+    "when": "2026-12-18",
+    "title": "Head lasers and bridge fallback",
+    "detail": "Head lasers measure the crane head against wall reflectors. If the object blocks a reflector, that axis falls back to the bridge lasers. Floor leveling was also changed to rotate about the cloud centroid."
+  },
+  {
+    "when": "2026-12-18",
+    "title": "Viewer",
+    "detail": "The local page plays the scan timeline, shows the hangar, the submitted cloud, the sensor path, and the field of view, and downloads the PLY."
+  },
+  {
+    "when": "2026-12-18",
+    "title": "Low surfaces and the arm camera",
+    "detail": "Floor leveling now uses only points that still lie on the slab, so a surface a few centimetres tall is no longer pulled down. Arm clouds are aligned to the crane cloud with point-to-plane ICP before export."
+  },
+  {
+    "when": "2026-12-18",
+    "title": "Arm registration and denser views",
+    "detail": "Arm views were exporting nothing because the 12 mm pose prior sat outside the 2.4 mm gate, and a roof-only lock missed the side faces. Each arm view now locks to the nearby crane cloud with a robust point-to-plane fit. The arm grid and the number of views per side were also raised so a locked view can cover the side."
+  }
+]

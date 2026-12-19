@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Scan statistics</title>
+  <style>
+    body { margin: 0; background: #0e131a; color: #e7eef6; font-family: "Segoe UI", sans-serif; }
+    main { max-width: 1180px; margin: 0 auto; padding: 24px 18px 48px; }
+    a { color: #8ec8ff; }
+    h1 { margin-bottom: 4px; }
+    p, label { color: #c5d2e0; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
+    .card { background: #17202c; padding: 12px; }
+    .card b { display: block; font-size: 22px; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #2b394b; }
+    th { color: #9eb4c8; font-weight: 600; }
+    .up { color: #b7e0c2; }
+    .down { color: #ffb4b4; }
+    select { background: #243244; color: #e7eef6; border: 1px solid #3b4d63; padding: 6px; }
+    article { background: #17202c; padding: 12px 14px; margin: 10px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <p><a href="/">Viewer</a> · <a href="/archive">Design archive</a></p>
+    <h1>Scan statistics</h1>
+    <p>Every finished run is kept here, including repeats of the same object. A change is measured against the previous run of that same object, quality, and pose model.</p>
+    <div class="cards" id="cards"></div>
+    <h2>What changed</h2>
+    <div id="changes"></div>
+    <h2>Runs</h2>
+    <label>Object <select id="object"></select></label>
+    <table>
+      <thead>
+        <tr>
+          <th>Finished</th><th>Case</th><th>Coverage</th><th>RMS</th><th>Within 3 mm</th><th>Side</th><th>Collisions</th><th>Scan</th><th>Change</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <h2>One run</h2>
+    <p>Sweep detail comes from the latest finished folder for that case. Earlier repeats keep their scores in the table above.</p>
+    <label>Case <select id="case"></select></label>
+    <div class="cards" id="runCards"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Sweep</th><th>Sensor</th><th>Raw</th><th>Exported</th><th>Withheld</th><th>Registered</th><th>Lock</th>
+        </tr>
+      </thead>
+      <tbody id="sweeps"></tbody>
+    </table>
+  </main>
+  <script>
+    const pct = (v) => v == null ? "n/a" : (v * 100).toFixed(1) + "%";
+    const mm = (v) => v == null ? "n/a" : v.toFixed(2) + " mm";
+
+    function delta(now, prev, key, better) {
+      if (!prev || now[key] == null || prev[key] == null) return "";
+      const diff = now[key] - prev[key];
+      if (Math.abs(diff) < 1e-6) return "same";
+      const improved = better === "up" ? diff > 0 : diff < 0;
+      const text = key.includes("coverage") || key.includes("points")
+        ? (diff * 100).toFixed(1) + " pt"
+        : diff.toFixed(2);
+      return "<span class='" + (improved ? "up" : "down") + "'>" + text + "</span>";
+    }
+
+    async function load() {
+      const data = await fetch("/api/history").then((r) => r.json());
+      const runs = data.runs || [];
+      const scored = runs.filter((r) => r.coverage_3mm != null);
+      const bestCov = scored.reduce((a, b) => (b.coverage_3mm > a.coverage_3mm ? b : a), scored[0]);
+      const bestRms = scored.filter((r) => r.rms_mm != null).reduce((a, b) => (b.rms_mm < a.rms_mm ? b : a), scored[0]);
+      document.getElementById("cards").innerHTML = [
+        ["Runs kept", runs.length],
+        ["Best coverage", bestCov ? pct(bestCov.coverage_3mm) + "<br><small>" + bestCov.case + "</small>" : "n/a"],
+        ["Best RMS", bestRms ? mm(bestRms.rms_mm) + "<br><small>" + bestRms.case + "</small>" : "n/a"],
+        ["Zero-collision runs", runs.filter((r) => r.collisions === 0).length],
+      ].map(([k, v]) => "<div class='card'>" + k + "<b>" + v + "</b></div>").join("");
+
+      document.getElementById("changes").innerHTML = (data.changes || []).map((item) =>
+        "<article><b>" + item.when + " · " + item.title + "</b><p>" + item.detail + "</p></article>"
+      ).join("");
+
+      const objects = ["all", ...new Set(runs.map((r) => r.object))];
+      const sel = document.getElementById("object");
+      sel.innerHTML = objects.map((name) => "<option>" + name + "</option>").join("");
+
+      function render() {
+        const chosen = sel.value;
+        const shown = runs.filter((r) => chosen === "all" || r.object === chosen);
+        const previous = {};
+        document.getElementById("rows").innerHTML = shown.map((run) => {
+          const key = run.object + "|" + run.quality + "|" + run.pose_model;
+          const prev = previous[key];
+          previous[key] = run;
+          const change = prev
+            ? "coverage " + delta(run, prev, "coverage_3mm", "up") + " · RMS " + delta(run, prev, "rms_mm", "down")
+            : "first run";
+          return "<tr><td>" + run.finished_at + "</td><td>" + run.case + "</td><td>" + pct(run.coverage_3mm) +
+            "</td><td>" + mm(run.rms_mm) + "</td><td>" + pct(run.points_within_3mm) + "</td><td>" + pct(run.coverage_side_3mm) +
+            "</td><td>" + run.collisions + "</td><td>" + Math.round(run.scan_time_s || 0) + " s</td><td>" + change + "</td></tr>";
+        }).join("");
+      }
+      sel.addEventListener("change", render);
+      render();
+
+      const cases = [...new Set(runs.map((r) => r.case))];
+      const caseSel = document.getElementById("case");
+      caseSel.innerHTML = cases.map((name) => "<option>" + name + "</option>").join("");
+      async function showCase() {
+        const name = caseSel.value;
+        const payload = await fetch("/api/cases/" + name).then((r) => r.json());
+        const report = payload.report || {};
+        const score = report.score || {};
+        document.getElementById("runCards").innerHTML = [
+          ["Coverage", pct(score.coverage_3mm)],
+          ["RMS", mm(score.rms_mm)],
+          ["Within 3 mm", pct(score.points_within_3mm)],
+          ["Side coverage", pct(score.coverage_side_3mm)],
+          ["Exported", report.exported_points == null ? "n/a" : report.exported_points],
+          ["Scan", report.duration_sequential_s == null ? "n/a" : Math.round(report.duration_sequential_s) + " s"],
+        ].map(([k, v]) => "<div class='card'>" + k + "<b>" + v + "</b></div>").join("");
+        document.getElementById("sweeps").innerHTML = (report.sweeps || []).map((sweep) => {
+          const lock = sweep.registered
+            ? "fit " + Number(sweep.registration_fitness).toFixed(2) + ", shift " + Number(sweep.registration_shift_mm || 0).toFixed(1) + " mm"
+            : "";
+          return "<tr><td>" + sweep.name + "</td><td>" + sweep.sensor + "</td><td>" + sweep.raw_points +
+            "</td><td>" + sweep.exported + "</td><td>" + sweep.withheld + "</td><td>" +
+            (sweep.registered ? "yes" : "") + "</td><td>" + lock + "</td></tr>";
+        }).join("");
+      }
+      caseSel.addEventListener("change", showCase);
+      if (runs.length) {
+        caseSel.value = runs[runs.length - 1].case;
+        showCase();
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

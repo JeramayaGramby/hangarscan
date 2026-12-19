@@ -114,7 +114,11 @@ class World:
         # Vibration composes with the persistent mount bias. One draw per sweep.
         rot = mount_rot @ vib_rot
         trans = mount_trans + vib_trans
-        estimated = apply_bias(commanded, rot, trans)
+        head_lock = None
+        if family == "crane" and "head_mount_trans_sigma_m" in vib:
+            estimated, head_lock = self._estimate_crane(commanded, vib)
+        else:
+            estimated = apply_bias(commanded, rot, trans)
 
         events = check_poses(
             name,
@@ -180,7 +184,56 @@ class World:
             "pose_estimates": est_used.astype(np.float64),
             "collisions": events,
             "dropped_poses": int(np.size(keep_pose) - np.count_nonzero(keep_pose)),
+            "head_lock": None if head_lock is None else head_lock[keep_pose],
         }
+
+    def _estimate_crane(self, commanded: np.ndarray, spec: dict) -> tuple[np.ndarray, np.ndarray]:
+        """Use the head lasers when the reflector is visible, otherwise the bridge pair."""
+        if not hasattr(self, "_head_mount"):
+            self._head_mount = body_bias(
+                spec["head_mount_trans_sigma_m"], spec["head_mount_rot_sigma_deg"], self.rng
+            )
+            self._bridge_mount = body_bias(
+                spec["mount_trans_sigma_m"], spec["mount_rot_sigma_deg"], self.rng
+            )
+        head_vib = body_bias(
+            spec["head_vibration_trans_sigma_m"], spec["head_vibration_rot_sigma_deg"], self.rng
+        )
+        bridge_vib = body_bias(
+            spec["vibration_trans_sigma_m"], spec["vibration_rot_sigma_deg"], self.rng
+        )
+        reflectors = (
+            np.array([39.7, 0.0, 2.0]),
+            np.array([0.0, 35.7, 2.0]),
+        )
+        estimated = np.array(commanded, dtype=float, copy=True)
+        lock = np.zeros((len(commanded), 2), dtype=bool)
+        for i, pose in enumerate(commanded):
+            origin = pose[:3, 3]
+            visible = [self._reflector_visible(origin, target) for target in reflectors]
+            lock[i] = visible
+            trans = self._bridge_mount[1] + bridge_vib[1]
+            rot = self._bridge_mount[0] @ bridge_vib[0]
+            if visible[0]:
+                trans = trans.copy()
+                trans[0] = self._head_mount[1][0] + head_vib[1][0]
+            if visible[1]:
+                trans = trans.copy()
+                trans[1] = self._head_mount[1][1] + head_vib[1][1]
+            if visible[0] and visible[1]:
+                rot = self._head_mount[0] @ head_vib[0]
+                trans[2] = self._head_mount[1][2] + head_vib[1][2]
+            estimated[i : i + 1] = apply_bias(pose.reshape(1, 4, 4), rot, trans)
+        return estimated, lock
+
+    def _reflector_visible(self, origin: np.ndarray, target: np.ndarray) -> bool:
+        delta = np.asarray(target, dtype=float) - np.asarray(origin, dtype=float)
+        dist = float(np.linalg.norm(delta))
+        if dist < 0.2 or self.cast_scene is None:
+            return False
+        direction = (delta / dist).reshape(1, 3)
+        t_hit, _, _ = self._cast(np.asarray(origin, dtype=float).reshape(1, 3), direction)
+        return bool(np.isfinite(t_hit[0]) and t_hit[0] >= dist - 0.20)
 
     def _empty(self, sensor_name: str, name: str, poses: np.ndarray, events: list[CollisionEvent]) -> dict:
         return {
@@ -191,6 +244,7 @@ class World:
             "pose_estimates": np.asarray(poses, dtype=np.float64),
             "collisions": events,
             "dropped_poses": int(len(poses)),
+            "head_lock": None,
         }
 
     def _rays(self, sensor: dict, poses: np.ndarray, profile: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

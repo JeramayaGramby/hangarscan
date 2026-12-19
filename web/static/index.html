@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Hangar scan</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0e131a; color: #e7eef6; font-family: "Segoe UI", sans-serif; }
+    #view { position: absolute; inset: 0 360px 0 0; }
+    aside { position: absolute; top: 0; right: 0; width: 360px; height: 100%; overflow: auto; padding: 16px 18px 28px; box-sizing: border-box; background: #17202c; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    h2 { font-size: 14px; margin: 18px 0 6px; letter-spacing: 0.02em; }
+    p, .note { color: #b7c4d4; font-size: 13px; line-height: 1.4; }
+    label, select, button, input { display: block; width: 100%; margin: 8px 0; }
+    button, select, input[type="file"] { background: #243244; color: #e7eef6; border: 1px solid #3b4d63; padding: 6px; }
+    .row { display: flex; gap: 8px; }
+    .row button { margin: 0; }
+    .mark { color: #ffb4b4; }
+    .ok { color: #b7e0c2; }
+    #score { white-space: pre-wrap; background: #101820; padding: 10px; font-size: 13px; }
+    #events { font-size: 12px; line-height: 1.45; }
+    a { color: #8ec8ff; }
+  </style>
+</head>
+<body>
+  <div id="view"></div>
+  <aside>
+    <h1>Hangar scan</h1>
+    <p class="note"><a href="/stats">Run statistics</a> · <a href="/archive">Design archive</a></p>
+    <p class="note">Four catwalk scanners find the object. The crane profiler measures it. The arm covers low sides the crane cannot see. Head lasers watch the wall reflectors. If the fuselage blocks a reflector, that axis falls back to the bridge lasers.</p>
+    <label>Case <select id="case"></select></label>
+    <div class="row">
+      <button id="play">Play</button>
+      <button id="speed">Speed 20x</button>
+    </div>
+    <label>Time <input id="time" type="range" min="0" max="1000" value="0"></label>
+    <div id="clock">0 s</div>
+    <pre id="score"></pre>
+    <a id="download" href="#">Download PLY</a>
+    <h2>New scan</h2>
+    <input id="file" type="file" accept=".stl">
+    <label>Quality <select id="quality"><option value="metrology">Metrology</option><option value="draft">Draft</option></select></label>
+    <button id="run">Run scan</button>
+    <pre id="log"></pre>
+    <h2>Timeline</h2>
+    <div id="events"></div>
+  </aside>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { STLLoader } from "three/addons/loaders/STLLoader.js";
+    import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
+
+    const view = document.getElementById("view");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0e131a);
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
+    camera.position.set(48, -62, 34);
+    camera.up.set(0, 0, 1);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    view.appendChild(renderer.domElement);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, 3);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+    const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+    sun.position.set(24, -28, 42);
+    scene.add(sun);
+
+    const fleet = new THREE.Group();
+    scene.add(fleet);
+    const marks = new THREE.Group();
+    scene.add(marks);
+    const pathLine = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0x6ecbff })
+    );
+    scene.add(pathLine);
+
+    let cloud = null;
+    let events = [];
+    let duration = 1;
+    let sensors = {};
+    let playing = false;
+    let speed = 20;
+    let simTime = 0;
+    let lastFrame = performance.now();
+
+    function resize() {
+      const w = view.clientWidth, h = view.clientHeight;
+      camera.aspect = w / Math.max(h, 1);
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    new STLLoader().load("/assets/Hangar_model.stl", (geom) => {
+      geom.computeVertexNormals();
+      const hangar = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({
+        color: 0x9eb4c8, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false
+      }));
+      scene.add(hangar);
+    });
+
+    function mat(color) {
+      return new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15 });
+    }
+
+    function addReflectors() {
+      const plate = new THREE.MeshStandardMaterial({ color: 0xf2d36b, emissive: 0x5a4810 });
+      for (const xyz of [[39.7, 0, 2], [0, 35.7, 2]]) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), plate);
+        mesh.position.set(xyz[0], xyz[1], xyz[2]);
+        scene.add(mesh);
+      }
+    }
+    addReflectors();
+
+    function faroModel() {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.22, 20), mat(0xd9dee6));
+      body.rotation.x = Math.PI / 2;
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 20), mat(0x2c333c));
+      head.rotation.x = Math.PI / 2;
+      head.position.z = 0.16;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.04, 20), mat(0x8d97a3));
+      base.rotation.x = Math.PI / 2;
+      base.position.z = -0.12;
+      g.add(body, head, base);
+      return g;
+    }
+
+    function gocatorModel() {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.10, 0.08), mat(0x1f6f8b));
+      const window = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 0.03), mat(0x9fe7ff));
+      window.position.z = -0.04;
+      g.add(body, window);
+      return g;
+    }
+
+    function amrModel() {
+      const g = new THREE.Group();
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.58, 0.22), mat(0xe07a2f));
+      chassis.position.z = 0.16;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.04), mat(0x2b3138));
+      deck.position.z = 0.29;
+      g.add(chassis, deck);
+      for (const x of [-0.26, 0.26]) {
+        for (const y of [-0.24, 0.24]) {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 14), mat(0x1a1d21));
+          wheel.rotation.x = Math.PI / 2;
+          wheel.position.set(x, y, 0.08);
+          g.add(wheel);
+        }
+      }
+      return g;
+    }
+
+    function zividModel() {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.06), mat(0x3d4c63)));
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.03, 12), mat(0x11161c));
+      lens.rotation.x = Math.PI / 2;
+      lens.position.z = -0.04;
+      g.add(lens);
+      return g;
+    }
+
+    const faros = [faroModel(), faroModel(), faroModel(), faroModel()];
+    faros.forEach((m) => fleet.add(m));
+    const gocator = gocatorModel();
+    const amr = amrModel();
+    const zivid = zividModel();
+    fleet.add(gocator, amr, zivid);
+    gocator.visible = false;
+    amr.visible = false;
+    zivid.visible = false;
+
+    const crane = new THREE.Group();
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.45, 68, 0.35), mat(0xc5ccd4));
+    const trolley = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.28), mat(0x6d7782));
+    const hoist = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 8), mat(0x8b949e));
+    crane.add(bridge, trolley, hoist);
+    crane.visible = false;
+    fleet.add(crane);
+
+    const arm = new THREE.Group();
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1, 10), mat(0xd0d5db));
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 1, 10), mat(0xb7bec6));
+    arm.add(upper, fore);
+    arm.visible = false;
+    fleet.add(arm);
+
+    const fov = new THREE.Group();
+    scene.add(fov);
+
+    function matrixFrom(flat) {
+      const m = new THREE.Matrix4();
+      m.set(
+        flat[0], flat[1], flat[2], flat[3],
+        flat[4], flat[5], flat[6], flat[7],
+        flat[8], flat[9], flat[10], flat[11],
+        flat[12], flat[13], flat[14], flat[15]
+      );
+      return m;
+    }
+
+    function poseAtTime(ev, t) {
+      const start = matrixFrom(ev.pose_start);
+      const endFlat = ev.pose_end_matrix || ev.pose_start;
+      const end = matrixFrom(endFlat);
+      const u = Math.min(1, Math.max(0, (t - ev.t0_s) / Math.max(ev.t1_s - ev.t0_s, 1e-3)));
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      const qa = new THREE.Quaternion();
+      const qb = new THREE.Quaternion();
+      const sa = new THREE.Vector3();
+      const sb = new THREE.Vector3();
+      start.decompose(a, qa, sa);
+      end.decompose(b, qb, sb);
+      a.lerp(b, u);
+      qa.slerp(qb, u);
+      const out = new THREE.Matrix4();
+      out.compose(a, qa, new THREE.Vector3(1, 1, 1));
+      return out;
+    }
+
+    function place(obj, matrix) {
+      obj.matrixAutoUpdate = false;
+      obj.matrix.copy(matrix);
+      obj.matrixWorldNeedsUpdate = true;
+    }
+
+    function setLimb(mesh, from, to) {
+      const dir = new THREE.Vector3().subVectors(to, from);
+      const len = Math.max(dir.length(), 1e-3);
+      mesh.scale.set(1, len, 1);
+      mesh.position.copy(from).add(to).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    }
+
+    function clearFov() {
+      while (fov.children.length) {
+        const child = fov.children.pop();
+        child.geometry?.dispose();
+      }
+    }
+
+    function drawFov(ev, matrix) {
+      clearFov();
+      const origin = new THREE.Vector3().setFromMatrixPosition(matrix);
+      const zAxis = new THREE.Vector3(0, 0, 1).transformDirection(matrix);
+      const xAxis = new THREE.Vector3(1, 0, 0).transformDirection(matrix);
+      const spec = sensors[ev.sensor] || {};
+      const line = new THREE.LineBasicMaterial({ color: 0x7fd0ff, transparent: true, opacity: 0.9 });
+      if (spec.pattern === "panorama") {
+        const ring = new THREE.Mesh(
+          new THREE.SphereGeometry(6, 16, 10),
+          new THREE.MeshBasicMaterial({ color: 0x7fd0ff, wireframe: true, transparent: true, opacity: 0.25 })
+        );
+        ring.position.copy(origin);
+        fov.add(ring);
+        return;
+      }
+      if (spec.pattern === "fan") {
+        const near = spec.clearance_m || 0.35;
+        const far = near + (spec.measurement_range_m || 1.525);
+        const halfNear = (spec.fov_width_near_m || 0.39) / 2;
+        const halfFar = (spec.fov_width_far_m || 2.0) / 2;
+        const corners = [
+          origin.clone().addScaledVector(zAxis, near).addScaledVector(xAxis, -halfNear),
+          origin.clone().addScaledVector(zAxis, near).addScaledVector(xAxis, halfNear),
+          origin.clone().addScaledVector(zAxis, far).addScaledVector(xAxis, halfFar),
+          origin.clone().addScaledVector(zAxis, far).addScaledVector(xAxis, -halfFar),
+        ];
+        const geom = new THREE.BufferGeometry().setFromPoints([
+          corners[0], corners[1], corners[2], corners[3], corners[0],
+          origin, corners[0], origin, corners[1], origin, corners[2], origin, corners[3],
+        ]);
+        fov.add(new THREE.Line(geom, line));
+        return;
+      }
+      const dist = spec.focus_distance_m || 1.1;
+      const halfW = (spec.fov_at_focus_m?.[0] || 1.09) / 2;
+      const halfH = (spec.fov_at_focus_m?.[1] || 0.85) / 2;
+      const yAxis = new THREE.Vector3(0, 1, 0).transformDirection(matrix);
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
+        origin.clone().addScaledVector(zAxis, dist).addScaledVector(xAxis, sx * halfW).addScaledVector(yAxis, sy * halfH)
+      );
+      const geom = new THREE.BufferGeometry().setFromPoints([
+        corners[0], corners[1], corners[2], corners[3], corners[0],
+        origin, corners[0], origin, corners[1], origin, corners[2], origin, corners[3],
+      ]);
+      fov.add(new THREE.Line(geom, line));
+    }
+
+    function activeEvent(t) {
+      let ev = events[0];
+      for (const item of events) {
+        if (t + 1e-6 < item.t0_s || t > item.t1_s + 1e-6) continue;
+        // Older timelines started the arm clock at zero. Prefer the earlier tier
+        // when two events claim the same instant.
+        if (!ev || item.t0_s > ev.t0_s + 1e-6 || (Math.abs(item.t0_s - ev.t0_s) <= 1e-6 && item.tier < ev.tier)) {
+          ev = item;
+        }
+      }
+      return ev;
+    }
+
+    function showTime(t) {
+      simTime = Math.min(duration, Math.max(0, t));
+      document.getElementById("time").value = String(Math.round(1000 * simTime / Math.max(duration, 1e-3)));
+      if (!events.length) return;
+      const ev = activeEvent(simTime);
+      const lock = ev.head_lock
+        ? `  reflectors both ${ev.head_lock.both}, one ${ev.head_lock.one}, none ${ev.head_lock.none}`
+        : "";
+      document.getElementById("clock").textContent = simTime.toFixed(1) + " s  " + ev.name + lock;
+
+      faros.forEach((model, i) => {
+        const shot = events.find((item) => item.name === "faro_" + i);
+        model.visible = Boolean(shot);
+        if (shot) place(model, matrixFrom(shot.pose_start));
+      });
+
+      const matrix = poseAtTime(ev, simTime);
+      const origin = new THREE.Vector3().setFromMatrixPosition(matrix);
+      gocator.visible = ev.sensor === "gocator_2490";
+      crane.visible = ev.sensor === "gocator_2490";
+      amr.visible = ev.sensor === "zivid_lr110";
+      zivid.visible = ev.sensor === "zivid_lr110";
+      arm.visible = ev.sensor === "zivid_lr110";
+      if (gocator.visible) {
+        place(gocator, matrix);
+        bridge.position.set(origin.x, 0, 19.6);
+        trolley.position.set(origin.x, origin.y, 19.35);
+        const drop = Math.max(0.2, 19.2 - origin.z);
+        hoist.scale.set(1, drop, 1);
+        hoist.position.set(origin.x, origin.y, origin.z + drop / 2);
+        hoist.rotation.x = Math.PI / 2;
+      }
+      if (zivid.visible) {
+        place(zivid, matrix);
+        const base = new THREE.Vector3(...(ev.arm_base || [origin.x, origin.y, 0.4]));
+        amr.position.set(base.x, base.y, 0);
+        const shoulder = base.clone().add(new THREE.Vector3(0, 0, 0.42));
+        const elbow = shoulder.clone().lerp(origin, 0.5);
+        elbow.z += 0.25;
+        setLimb(upper, shoulder, elbow);
+        setLimb(fore, elbow, origin);
+      }
+      drawFov(ev, matrix);
+    }
+
+    function drawPath() {
+      const pts = [];
+      for (const ev of events) {
+        const a = ev.pose_start;
+        pts.push(new THREE.Vector3(a[3], a[7], a[11]));
+        if (ev.pose_end) pts.push(new THREE.Vector3(...ev.pose_end));
+      }
+      pathLine.geometry.dispose();
+      pathLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+      pathLine.material.transparent = true;
+      pathLine.material.opacity = 0.35;
+    }
+
+    async function loadCase(name) {
+      const data = await fetch("/api/cases/" + name).then((r) => r.json());
+      events = data.timeline.events || [];
+      duration = events.length ? Math.max(...events.map((ev) => ev.t1_s)) : 1;
+      const score = data.report.score || {};
+      const pct = (v) => ((v || 0) * 100).toFixed(1) + "%";
+      document.getElementById("score").textContent =
+        "coverage " + pct(score.coverage_3mm) + "\n" +
+        "up " + pct(score.coverage_up_3mm) + "   side " + pct(score.coverage_side_3mm) + "\n" +
+        "RMS " + (score.rms_mm == null ? "n/a" : score.rms_mm.toFixed(2) + " mm") + "\n" +
+        "points within 3 mm " + pct(score.points_within_3mm) + "\n" +
+        "collisions " + data.report.collision_count + "\n" +
+        "scan time " + Math.round(data.report.duration_sequential_s) + " s\n" +
+        "exported " + data.report.exported_points;
+      document.getElementById("download").href = "/api/cases/" + name + "/scan.ply";
+      document.getElementById("events").innerHTML = events.map((ev) => {
+        const lock = ev.head_lock ? `  lock ${ev.head_lock.both}/${ev.head_lock.one}/${ev.head_lock.none}` : "";
+        return "<div class='" + (ev.collision ? "mark" : "") + "'>" + ev.t0_s.toFixed(0) + " s  " + ev.name + lock + "</div>";
+      }).join("");
+      marks.clear();
+      for (const ev of events) {
+        for (const xyz of ev.collision_xyz || []) {
+          const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mat(0xff5555));
+          m.position.set(xyz[0], xyz[1], xyz[2]);
+          marks.add(m);
+        }
+      }
+      drawPath();
+      if (cloud) scene.remove(cloud);
+      new PLYLoader().load("/api/cases/" + name + "/scan.ply", (geom) => {
+        geom.computeBoundingBox();
+        cloud = new THREE.Points(geom, new THREE.PointsMaterial({ color: 0xf2c14e, size: 0.18 }));
+        scene.add(cloud);
+        const box = geom.boundingBox;
+        if (box) {
+          const center = box.getCenter(new THREE.Vector3());
+          const span = box.getSize(new THREE.Vector3()).length();
+          controls.target.copy(center);
+          camera.position.set(center.x + span * 1.3, center.y - span * 1.6, center.z + span * 0.9);
+          controls.update();
+          window.__cloud = {
+            count: geom.getAttribute("position")?.count || 0,
+            min: box.min.toArray(),
+            max: box.max.toArray(),
+          };
+        }
+      }, undefined, (err) => {
+        window.__cloudError = String(err);
+      });
+      playing = false;
+      document.getElementById("play").textContent = "Play";
+      showTime(0);
+    }
+
+    async function refreshCases(selectName) {
+      const data = await fetch("/api/cases").then((r) => r.json());
+      const sel = document.getElementById("case");
+      const prefer = selectName || "vector_w8_approx_metrology_head_and_bridge";
+      sel.innerHTML = data.cases.map((name) => "<option>" + name + "</option>").join("");
+      if (data.cases.includes(prefer)) sel.value = prefer;
+      if (sel.value) loadCase(sel.value);
+    }
+
+    document.getElementById("case").addEventListener("change", (e) => loadCase(e.target.value));
+    document.getElementById("time").addEventListener("input", (e) => {
+      playing = false;
+      document.getElementById("play").textContent = "Play";
+      showTime(duration * Number(e.target.value) / 1000);
+    });
+    document.getElementById("play").addEventListener("click", () => {
+      playing = !playing;
+      document.getElementById("play").textContent = playing ? "Pause" : "Play";
+      if (playing && simTime >= duration) showTime(0);
+    });
+    document.getElementById("speed").addEventListener("click", () => {
+      speed = speed === 20 ? 60 : speed === 60 ? 5 : 20;
+      document.getElementById("speed").textContent = "Speed " + speed + "x";
+    });
+    document.getElementById("run").addEventListener("click", async () => {
+      const file = document.getElementById("file").files[0];
+      if (!file) return;
+      document.getElementById("log").textContent = "Scanning…";
+      const body = new FormData();
+      body.append("file", file);
+      const quality = document.getElementById("quality").value;
+      const res = await fetch("/api/scan?quality=" + quality, { method: "POST", body });
+      const data = await res.json();
+      document.getElementById("log").textContent = data.ok ? data.case : data.error;
+      if (data.ok) refreshCases(data.case);
+    });
+
+    fetch("/api/sensors").then((r) => r.json()).then((data) => { sensors = data.sensors || {}; }).catch(() => {});
+    refreshCases();
+
+    function tick(now) {
+      const dt = Math.min(0.05, (now - lastFrame) / 1000);
+      lastFrame = now;
+      if (playing) {
+        showTime(simTime + dt * speed);
+        if (simTime >= duration) {
+          playing = false;
+          document.getElementById("play").textContent = "Play";
+        }
+      }
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

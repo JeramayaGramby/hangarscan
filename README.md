@@ -4,14 +4,16 @@ Autonomous scan pipeline for the GrayMatter Robotics hangar challenge. Three sen
 
 `truth_sim/` is the only code that loads the object mesh. `pipeline/` sees noisy sensor points, noisy pose estimates, and the hangar model.
 
-## Run the metrology check
+Sensor field of view, range, resolution, noise, battery life, and datasheet links are in `config/sensors_config.json`.
 
-A 2 m box is the fast stand-in. It is dense enough that a point within 3 mm of the surface can actually cover it. The full 787 is the next run, after this check is healthy.
+The hardware bill of materials and the system write-up are in `docs/Hangar_Scan_BOM_and_Writeup.pdf`.
+
+## Run the full simulation locally
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe executor.py --box --compare --quality metrology
+.\.venv\Scripts\python.exe executor.py --box --quality metrology --pose-model head_and_bridge
 ```
 
 Each case writes:
@@ -23,10 +25,20 @@ Each case writes:
 
 `--quality draft` is a wiring check. Its point spacing is too coarse to score well at 3 mm.
 
-## Scan the sample aircraft
+## Scan an uploaded or sample STL
 
 ```powershell
-.\.venv\Scripts\python.exe executor.py --object assets/b787_10.stl --quality draft --pose-model bom_as_written
+.\.venv\Scripts\python.exe executor.py --object path\to\object.stl --quality metrology --pose-model head_and_bridge
 ```
 
-Draft mode on the 787 checks that discovery, the crane path, and export all run. It is not a coverage result. Dense aircraft spacing is the next planner change: a 4 mm step over a 60 m wing is a different runtime problem than the same step over a 2 m box.
+The sample aircraft is `assets/b787_10.stl`. A metrology run on that aircraft is a long crane path. Draft mode checks that discovery, the crane path, and export all run.
+
+## Viewer
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn web.app:app --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000`. Upload an STL to start an autonomous scan, play the timeline with fast-forward, see the sensor path and field of view, check collision marks, and download the PLY. The yellow marks on the walls are the head-laser reflectors.
+
+The current public link is `https://induction-know-prints-precipitation.trycloudflare.com`. That tunnel stays up only while this computer, the viewer, and the Cloudflare process keep running.

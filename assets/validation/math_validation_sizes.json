@@ -1,0 +1,25 @@
+{
+  "seed": 20261218,
+  "objects": [
+    {
+      "file": "E:\\gmr_hangar_scan\\assets\\validation\\math_surface_a.stl",
+      "span_m": 9.94022730153232,
+      "size_m": [
+        9.94022730153232,
+        0.497011365076616,
+        0.7385177629309541
+      ],
+      "triangles": 26400
+    },
+    {
+      "file": "E:\\gmr_hangar_scan\\assets\\validation\\math_surface_b.stl",
+      "span_m": 5.758544167860474,
+      "size_m": [
+        5.758544167860473,
+        0.5758544167860473,
+        0.5808164042605413
+      ],
+      "triangles": 31552
+    }
+  ]
+}

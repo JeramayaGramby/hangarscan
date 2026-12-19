@@ -23,13 +23,13 @@
       "score_samples": 20000
     },
     "metrology": {
-      "faro_step_deg": 0.5,
+      "faro_step_deg": 0.1,
       "gocator_x_step_m": 0.004,
       "gocator_y_step_m": 0.35,
       "gocator_points_across": 200,
       "gocator_chunk_m": 4.0,
-      "zivid_grid": 36,
-      "zivid_views_per_side": 2,
+      "zivid_grid": 120,
+      "zivid_views_per_side": 3,
       "score_samples": 80000
     }
   },
@@ -47,6 +47,31 @@
         "mount_rot_sigma_deg": [0.20, 0.20, 0.30],
         "vibration_trans_sigma_m": [0.0010, 0.0010, 0.0015],
         "vibration_rot_sigma_deg": [0.05, 0.05, 0.08]
+      },
+      "amr": {
+        "mount_trans_sigma_m": [0.012, 0.012, 0.004],
+        "mount_rot_sigma_deg": [0.20, 0.20, 0.60],
+        "vibration_trans_sigma_m": [0.002, 0.002, 0.001],
+        "vibration_rot_sigma_deg": [0.08, 0.08, 0.15]
+      }
+    },
+    "head_and_bridge": {
+      "notes": "Head lasers measure the sensor head against wall reflectors. The bridge lasers stay in place. If the object blocks a head-to-reflector shot, that axis falls back to the bridge measurement and the swinging-head error.",
+      "faro": {
+        "mount_trans_sigma_m": [0.002, 0.002, 0.002],
+        "mount_rot_sigma_deg": [0.02, 0.02, 0.02],
+        "vibration_trans_sigma_m": [0.0005, 0.0005, 0.0005],
+        "vibration_rot_sigma_deg": [0.01, 0.01, 0.01]
+      },
+      "crane": {
+        "mount_trans_sigma_m": [0.006, 0.006, 0.0025],
+        "mount_rot_sigma_deg": [0.20, 0.20, 0.30],
+        "vibration_trans_sigma_m": [0.0010, 0.0010, 0.0015],
+        "vibration_rot_sigma_deg": [0.05, 0.05, 0.08],
+        "head_mount_trans_sigma_m": [0.002, 0.002, 0.0025],
+        "head_mount_rot_sigma_deg": [0.08, 0.08, 0.12],
+        "head_vibration_trans_sigma_m": [0.0008, 0.0008, 0.0015],
+        "head_vibration_rot_sigma_deg": [0.03, 0.03, 0.05]
       },
       "amr": {
         "mount_trans_sigma_m": [0.012, 0.012, 0.004],
@@ -99,6 +124,10 @@
       "power_w": 25.0,
       "scan_duration_s": 180.0,
       "battery_wh": 80.0,
+      "battery_life_h": 4.5,
+      "charge_power_w": 80.0,
+      "charge_time_h": 2.0,
+      "charge_time_note": "FARO publishes 4.5 h service life and 80 W charging. Charge duration is not on the datasheet; 2.0 h is estimated from pack energy and charge power.",
       "datasheet": "https://media.faro.com/-/media/Project/FARO/FARO/FARO/Resources/2_TECH-SHEET/TechSheet_Focus_Laser_Scanner/TechSheet_Focus_Laser_Scanner_EN.pdf"
     },
     "gocator_2490": {
@@ -121,6 +150,9 @@
       "body_radius_m": 0.18,
       "power_w": 13.0,
       "battery_wh": 1280.0,
+      "battery_life_h": 8.0,
+      "charge_time_h": 4.0,
+      "charge_time_note": "Onboard 24 V 50 Ah LiFePO4 pack. Life and charge time are pack estimates at the 13 W Gocator load plus IMU and radio.",
       "export_sigma_max_mm": 2.4,
       "datasheet": "https://lmi3d.com/wp-content/uploads/2020-02/DATASHEET_Gocator_2490_US_WEB.pdf",
       "notes": "Linearity is +/-0.04% of the 1525 mm measurement range, which is 0.61 mm. The 2.5 mm XYZ figure on the datasheet is the resolution while a target moves at 2 m/s, not the best-case ranging error. Clearance distance is 350 mm, so the optical axis must stay between 0.35 m and 1.875 m off the surface."
@@ -143,6 +175,11 @@
       "body_radius_m": 0.12,
       "power_w": 30.0,
       "battery_wh": 10200.0,
+      "battery_life_h": 13.0,
+      "charge_time_h": 0.87,
+      "charge_time_note": "MiR250 runtime is up to 13 h at maximum payload. MiR Charge 48V charges 10-90% in 52 min. The UR10e typical draw is about 350 W from the onboard bank.",
+      "mir_datasheet": "https://mobile-industrial-robots.com/products/robots/mir250/specifications",
+      "ur10e_datasheet": "https://www.universal-robots.com/manuals/EN/DataSheets/UR10e_techsheet_pdf_online/UR10e_techsheet_en.pdf",
       "export_sigma_max_mm": 2.4,
       "reach_m": 1.30,
       "arm_base_z_m": 0.40,
